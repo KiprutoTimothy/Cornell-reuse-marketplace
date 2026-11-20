@@ -14,7 +14,7 @@ app.get('/api/health', (req, res) => {
 
 // --- Feature routers -------------------------------------------------------
 // Backend 1: app.use('/api/listings', require('./routes/listingRoutes'));
-// Backend 2: app.use('/api/listings', require('./routes/listingManagementRoutes'));
+app.use('/api/listings', require('./routes/listingManagementRoutes')); // Backend 2
 // Backend 3: app.use('/api/auth', require('./routes/authRoutes'));
 // ---------------------------------------------------------------------------
 
