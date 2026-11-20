@@ -48,6 +48,7 @@ test('create stores the listing with server-set fields and defaults', async () =
     status: 'available',
     createdAt: expect.any(String),
     updatedAt: expect.any(String),
+    photos: [],
   });
   const row = await prisma.listing.findUnique({ where: { id: listing.id } });
   expect(row.sellerId).toBe(1);
@@ -102,4 +103,68 @@ test('owner deletes; a second delete and a later update return 404', async () =>
 
   const patch = await request(app).patch(`/api/listings/${created.id}`).set(asUser(1)).send({ price: 1 });
   expect(patch.status).toBe(404);
+});
+
+describe('photos', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
+  const fileFor = (url) => path.join(process.env.UPLOAD_DIR, path.basename(url));
+
+  const uploadAs = (userId, listingId, count) => {
+    let req = request(app).post(`/api/listings/${listingId}/photos`).set(asUser(userId));
+    for (let i = 0; i < count; i += 1) {
+      req = req.attach('photos', PNG, { filename: `p${i}.png`, contentType: 'image/png' });
+    }
+    return req;
+  };
+
+  test('upload, read back in order, delete one, then delete the listing', async () => {
+    const created = await createAs(1);
+
+    const first = await uploadAs(1, created.id, 2);
+    expect(first.status).toBe(201);
+    const second = await uploadAs(1, created.id, 1);
+    expect(second.status).toBe(201);
+
+    const { photos } = second.body.listing;
+    expect(photos.map((p) => p.position)).toEqual([0, 1, 2]);
+    for (const p of photos) expect(fs.existsSync(fileFor(p.url))).toBe(true);
+
+    const served = await request(app).get(photos[0].url);
+    expect(served.status).toBe(200);
+    expect(served.headers['content-type']).toBe('image/png');
+
+    const delPhoto = await request(app).delete(`/api/listings/${created.id}/photos/${photos[1].id}`).set(asUser(1));
+    expect(delPhoto.status).toBe(204);
+    expect(fs.existsSync(fileFor(photos[1].url))).toBe(false);
+    expect(await prisma.listingPhoto.count({ where: { listingId: created.id } })).toBe(2);
+
+    const delListing = await request(app).delete(`/api/listings/${created.id}`).set(asUser(1));
+    expect(delListing.status).toBe(204);
+    expect(await prisma.listingPhoto.count()).toBe(0);
+    for (const p of [photos[0], photos[2]]) expect(fs.existsSync(fileFor(p.url))).toBe(false);
+  });
+
+  test('a sixth photo is rejected and not saved', async () => {
+    const created = await createAs(1);
+    expect((await uploadAs(1, created.id, 5)).status).toBe(201);
+
+    const filesBefore = fs.readdirSync(process.env.UPLOAD_DIR).length;
+    const res = await uploadAs(1, created.id, 1);
+    expect(res.status).toBe(400);
+    expect(await prisma.listingPhoto.count({ where: { listingId: created.id } })).toBe(5);
+    expect(fs.readdirSync(process.env.UPLOAD_DIR)).toHaveLength(filesBefore);
+  });
+
+  test("another user can't add or remove photos", async () => {
+    const created = await createAs(1);
+    const up = await uploadAs(1, created.id, 1);
+    const photoId = up.body.listing.photos[0].id;
+
+    expect((await uploadAs(2, created.id, 1)).status).toBe(403);
+    const del = await request(app).delete(`/api/listings/${created.id}/photos/${photoId}`).set(asUser(2));
+    expect(del.status).toBe(403);
+    expect(await prisma.listingPhoto.count({ where: { listingId: created.id } })).toBe(1);
+  });
 });

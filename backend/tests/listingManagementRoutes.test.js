@@ -1,6 +1,14 @@
 // HTTP-level tests for POST/PATCH/DELETE /api/listings with the database and
 // auth replaced by test doubles. Auth is mocked (not the placeholder) so these
 // tests keep working when Backend 3 replaces requireAuth.js.
+// Photo uploads are real (multer writes to a temporary folder).
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'listing-photos-'));
+process.env.UPLOAD_DIR = UPLOAD_DIR;
+
 jest.mock('../src/lib/prisma', () => ({
   listing: {
     create: jest.fn(),
@@ -8,6 +16,7 @@ jest.mock('../src/lib/prisma', () => ({
     update: jest.fn(),
     delete: jest.fn(),
   },
+  listingPhoto: { delete: jest.fn() },
 }));
 
 jest.mock('../src/middleware/requireAuth', () => {
@@ -23,6 +32,7 @@ jest.mock('../src/middleware/requireAuth', () => {
 const request = require('supertest');
 const prisma = require('../src/lib/prisma');
 const app = require('../src/app');
+const { LISTING_INCLUDE } = require('../src/services/listingManagementService');
 
 const OWNER = '1';
 const OTHER = '2';
@@ -35,9 +45,19 @@ const validBody = {
   location: 'North Campus',
 };
 const now = new Date('2026-11-20T15:30:00Z');
-const stored = { id: 10, sellerId: 1, ...validBody, status: 'available', createdAt: now, updatedAt: now };
+const stored = {
+  id: 10,
+  sellerId: 1,
+  ...validBody,
+  status: 'available',
+  createdAt: now,
+  updatedAt: now,
+  photos: [],
+};
 
 beforeEach(() => jest.resetAllMocks());
+
+afterAll(() => fs.rmSync(UPLOAD_DIR, { recursive: true, force: true }));
 
 describe('POST /api/listings', () => {
   test('201 with the created listing', async () => {
@@ -47,7 +67,10 @@ describe('POST /api/listings', () => {
     expect(res.body).toEqual({
       listing: { ...stored, createdAt: now.toISOString(), updatedAt: now.toISOString() },
     });
-    expect(prisma.listing.create).toHaveBeenCalledWith({ data: { ...validBody, sellerId: 1 } });
+    expect(prisma.listing.create).toHaveBeenCalledWith({
+      data: { ...validBody, sellerId: 1 },
+      include: LISTING_INCLUDE,
+    });
   });
 
   test('401 when not logged in (checked before validation)', async () => {
@@ -109,7 +132,11 @@ describe('PATCH /api/listings/:id', () => {
     const res = await request(app).patch('/api/listings/10').set('X-Test-User', OWNER).send({ price: 3 });
     expect(res.status).toBe(200);
     expect(res.body.listing.price).toBe(3);
-    expect(prisma.listing.update).toHaveBeenCalledWith({ where: { id: 10 }, data: { price: 3 } });
+    expect(prisma.listing.update).toHaveBeenCalledWith({
+      where: { id: 10 },
+      data: { price: 3 },
+      include: LISTING_INCLUDE,
+    });
   });
 
   test('200 marking a listing as sold', async () => {
@@ -204,5 +231,176 @@ describe('DELETE /api/listings/:id', () => {
     const res = await request(app).delete('/api/listings/10').set('X-Test-User', OTHER);
     expect(res.status).toBe(403);
     expect(prisma.listing.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/listings/:id/photos', () => {
+  const PNG = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(32),
+  ]);
+  const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32)]);
+  const filesOnDisk = () => fs.readdirSync(UPLOAD_DIR);
+  const photosOf = (n) =>
+    Array.from({ length: n }, (_, i) => ({ id: i + 1, url: `/uploads/${i}.png`, position: i }));
+
+  const upload = (user = OWNER, id = 10) => {
+    const req = request(app).post(`/api/listings/${id}/photos`);
+    return user ? req.set('X-Test-User', user) : req;
+  };
+
+  beforeEach(() => {
+    for (const f of filesOnDisk()) fs.rmSync(path.join(UPLOAD_DIR, f));
+  });
+
+  test('201: saves the files under random names and records them in order', async () => {
+    prisma.listing.findUnique.mockResolvedValue(stored);
+    prisma.listing.update.mockImplementation(async ({ data }) => ({
+      ...stored,
+      photos: data.photos.create.map((p, i) => ({ id: i + 1, ...p })),
+    }));
+
+    const res = await upload()
+      .attach('photos', PNG, { filename: 'lamp.png', contentType: 'image/png' })
+      .attach('photos', JPEG, { filename: 'lamp 2.jpg', contentType: 'image/jpeg' });
+
+    expect(res.status).toBe(201);
+    const { photos } = res.body.listing;
+    expect(photos).toHaveLength(2);
+    expect(photos[0].url).toMatch(/^\/uploads\/[0-9a-f-]{36}\.png$/);
+    expect(photos[1].url).toMatch(/^\/uploads\/[0-9a-f-]{36}\.jpg$/);
+    expect(photos.map((p) => p.position)).toEqual([0, 1]);
+    expect(filesOnDisk().sort()).toEqual(photos.map((p) => path.basename(p.url)).sort());
+  });
+
+  test('uploaded photos are served at their url with nosniff', async () => {
+    fs.writeFileSync(path.join(UPLOAD_DIR, 'served.png'), PNG);
+    const res = await request(app).get('/uploads/served.png');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('image/png');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  test('401 when not logged in, and nothing is saved', async () => {
+    const res = await upload(null).attach('photos', PNG, { filename: 'a.png', contentType: 'image/png' });
+    expect(res.status).toBe(401);
+    expect(filesOnDisk()).toEqual([]);
+  });
+
+  test('400 INVALID_ID for a bad listing id', async () => {
+    const res = await upload(OWNER, 'abc').attach('photos', PNG, { filename: 'a.png', contentType: 'image/png' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('INVALID_ID');
+  });
+
+  test('404 for a missing listing, and nothing is saved', async () => {
+    prisma.listing.findUnique.mockResolvedValue(null);
+    const res = await upload().attach('photos', PNG, { filename: 'a.png', contentType: 'image/png' });
+    expect(res.status).toBe(404);
+    expect(filesOnDisk()).toEqual([]);
+  });
+
+  test('403 for another user, and nothing is saved', async () => {
+    prisma.listing.findUnique.mockResolvedValue(stored);
+    const res = await upload(OTHER).attach('photos', PNG, { filename: 'a.png', contentType: 'image/png' });
+    expect(res.status).toBe(403);
+    expect(filesOnDisk()).toEqual([]);
+  });
+
+  test('400 when no file is attached', async () => {
+    prisma.listing.findUnique.mockResolvedValue(stored);
+    const res = await upload().send({});
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0]).toEqual({ field: 'photos', message: expect.stringMatching(/at least one/) });
+  });
+
+  test('400 for a type that is not JPEG, PNG or WebP', async () => {
+    prisma.listing.findUnique.mockResolvedValue(stored);
+    const res = await upload().attach('photos', Buffer.from('GIF89a'), {
+      filename: 'a.gif',
+      contentType: 'image/gif',
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0].message).toMatch(/a\.gif/);
+    expect(filesOnDisk()).toEqual([]);
+  });
+
+  test('400 when a file claims to be an image but is not, and it is deleted', async () => {
+    prisma.listing.findUnique.mockResolvedValue(stored);
+    const res = await upload().attach('photos', Buffer.from('<script>alert(1)</script>'), {
+      filename: 'evil.png',
+      contentType: 'image/png',
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0].message).toMatch(/evil\.png/);
+    expect(prisma.listing.update).not.toHaveBeenCalled();
+    expect(filesOnDisk()).toEqual([]);
+  });
+
+  test('400 for a file over 5 MB, and nothing is kept', async () => {
+    prisma.listing.findUnique.mockResolvedValue(stored);
+    const big = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
+    const res = await upload().attach('photos', big, { filename: 'big.png', contentType: 'image/png' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0].message).toMatch(/5 MB/);
+    expect(filesOnDisk()).toEqual([]);
+  });
+
+  test('400 when the upload would go over 5 photos', async () => {
+    prisma.listing.findUnique.mockResolvedValue({ ...stored, photos: photosOf(4) });
+    const res = await upload()
+      .attach('photos', PNG, { filename: 'a.png', contentType: 'image/png' })
+      .attach('photos', PNG, { filename: 'b.png', contentType: 'image/png' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0].message).toMatch(/room for 1 more/);
+    expect(filesOnDisk()).toEqual([]);
+  });
+
+  test('400 when the listing already has 5 photos', async () => {
+    prisma.listing.findUnique.mockResolvedValue({ ...stored, photos: photosOf(5) });
+    const res = await upload().attach('photos', PNG, { filename: 'a.png', contentType: 'image/png' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0].message).toMatch(/already has the maximum/);
+  });
+
+  test('400 when files are sent in the wrong form field', async () => {
+    prisma.listing.findUnique.mockResolvedValue(stored);
+    const res = await upload().attach('image', PNG, { filename: 'a.png', contentType: 'image/png' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0].message).toMatch(/"photos" form field/);
+    expect(filesOnDisk()).toEqual([]);
+  });
+});
+
+describe('DELETE /api/listings/:id/photos/:photoId', () => {
+  const withPhoto = { ...stored, photos: [{ id: 7, url: '/uploads/p.png', position: 0 }] };
+
+  test('204 and the file is removed', async () => {
+    fs.writeFileSync(path.join(UPLOAD_DIR, 'p.png'), 'x');
+    prisma.listing.findUnique.mockResolvedValue(withPhoto);
+    prisma.listingPhoto.delete.mockResolvedValue({});
+    const res = await request(app).delete('/api/listings/10/photos/7').set('X-Test-User', OWNER);
+    expect(res.status).toBe(204);
+    expect(fs.existsSync(path.join(UPLOAD_DIR, 'p.png'))).toBe(false);
+  });
+
+  test('400 INVALID_ID for a bad photo id', async () => {
+    const res = await request(app).delete('/api/listings/10/photos/x').set('X-Test-User', OWNER);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({ code: 'INVALID_ID', message: expect.stringMatching(/^Photo id/) });
+  });
+
+  test('404 PHOTO_NOT_FOUND for a photo on a different listing', async () => {
+    prisma.listing.findUnique.mockResolvedValue(withPhoto);
+    const res = await request(app).delete('/api/listings/10/photos/8').set('X-Test-User', OWNER);
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('PHOTO_NOT_FOUND');
+  });
+
+  test('403 for another user', async () => {
+    prisma.listing.findUnique.mockResolvedValue(withPhoto);
+    const res = await request(app).delete('/api/listings/10/photos/7').set('X-Test-User', OTHER);
+    expect(res.status).toBe(403);
+    expect(prisma.listingPhoto.delete).not.toHaveBeenCalled();
   });
 });

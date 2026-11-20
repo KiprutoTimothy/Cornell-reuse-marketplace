@@ -18,11 +18,13 @@ This section covers the endpoints that **change** listings: create, update (incl
 |---|---|---|---|---|
 | `POST` | `/api/listings` | Required | Create a listing owned by the current user | `201 Created` |
 | `PATCH` | `/api/listings/:id` | Required (owner only) | Update some fields of a listing, including its status | `200 OK` |
-| `DELETE` | `/api/listings/:id` | Required (owner only) | Delete a listing | `204 No Content` |
+| `DELETE` | `/api/listings/:id` | Required (owner only) | Delete a listing and its photos | `204 No Content` |
+| `POST` | `/api/listings/:id/photos` | Required (owner only) | Upload 1–5 photos (multipart form) | `201 Created` |
+| `DELETE` | `/api/listings/:id/photos/:photoId` | Required (owner only) | Remove one photo | `204 No Content` |
 
 ### General Conventions
 
-- Request and response bodies are JSON. Requests with a body must send `Content-Type: application/json`.
+- Request and response bodies are JSON. Requests with a body must send `Content-Type: application/json`. The one exception is photo upload, which sends `multipart/form-data`.
 - Field names use `camelCase`.
 - Timestamps are ISO 8601 strings in UTC, for example `"2026-11-20T15:30:00Z"`.
 - Prices are numbers in US dollars. `0` means the item is free.
@@ -47,7 +49,10 @@ All successful responses that return a listing use this shape:
     "location": "North Campus",
     "status": "available",
     "createdAt": "2026-11-20T15:30:00Z",
-    "updatedAt": "2026-11-20T15:30:00Z"
+    "updatedAt": "2026-11-20T15:30:00Z",
+    "photos": [
+      { "id": 1, "url": "/uploads/3f6c1e2a-9b7d-4c1e-8f2a-1d2e3f4a5b6c.jpg", "position": 0 }
+    ]
   }
 }
 ```
@@ -65,6 +70,7 @@ All successful responses that return a listing use this shape:
 | `status` | string | Server (default) / Owner | One of `available`, `pending`, `sold`. New listings start as `available` **[OPEN]** |
 | `createdAt` | string | Server | When the listing was created |
 | `updatedAt` | string | Server | When the listing was last changed |
+| `photos` | array | Server | 0–5 photos, ordered by `position`. Each has `id`, `url` (a path on the backend, e.g. `/uploads/<name>.jpg`) and `position`. Managed only through the photo endpoints |
 
 **Proposed categories [OPEN]:** `furniture`, `electronics`, `appliances`, `kitchen`, `bedding`, `clothing`, `books`, `decor`, `other`.
 
@@ -98,6 +104,7 @@ All errors in this section use the following shape (proposed for the whole backe
 | `401` | `UNAUTHENTICATED` | The user is not logged in |
 | `403` | `FORBIDDEN` | The user is logged in but does not own the listing |
 | `404` | `LISTING_NOT_FOUND` | No listing exists with that ID |
+| `404` | `PHOTO_NOT_FOUND` | The listing has no photo with that ID |
 | `500` | `INTERNAL_ERROR` | Unexpected server error. No internal details are returned |
 
 **Order of checks:** `401` → `400 INVALID_ID` → `404` → `403` → `400 VALIDATION_ERROR`. For example, a logged-out user always gets `401`, and a non-owner gets `403` even if their request body is also invalid.
@@ -201,7 +208,60 @@ No response body. After deletion, the listing no longer appears in browse or sea
 
 **Errors:** `400 INVALID_ID`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 LISTING_NOT_FOUND`, `500 INTERNAL_ERROR`.
 
-Deleting a listing that has already been deleted returns `404`.
+Deleting a listing that has already been deleted returns `404`. Deleting a listing also deletes all of its photos.
+
+---
+
+### `POST /api/listings/:id/photos`
+
+Upload photos to an existing listing. Only the seller can add photos. Create the listing first (`POST /api/listings`), then upload its photos with this endpoint.
+
+**Request:** `multipart/form-data` with one or more files in the form field **`photos`**.
+
+| Rule | Limit |
+|---|---|
+| Photos per listing | At most 5 in total, counting ones already uploaded |
+| File types | JPEG, PNG or WebP. The file's contents are checked, not just its name or declared type |
+| File size | 5 MB or less per file |
+
+New photos are added after any existing ones, in the order they were sent.
+
+**Success: `201 Created`**
+
+Returns the full [listing object](#listing-object), including all of its photos.
+
+**Errors:** `400 INVALID_ID`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 LISTING_NOT_FOUND`, `500 INTERNAL_ERROR`, and `400 VALIDATION_ERROR` (with `details[].field` = `"photos"`) when:
+
+- no file was attached, or files were sent in a field other than `photos`
+- a file isn't a JPEG, PNG or WebP image, or is larger than 5 MB
+- the upload would take the listing over 5 photos
+
+If any file is rejected, none of the files in that request are saved.
+
+**Example (browser)**
+
+```js
+const form = new FormData();
+for (const file of fileInput.files) form.append('photos', file);
+const res = await fetch(`/api/listings/${id}/photos`, { method: 'POST', body: form });
+// Don't set Content-Type yourself; the browser adds the multipart boundary.
+```
+
+---
+
+### `DELETE /api/listings/:id/photos/:photoId`
+
+Remove one photo from a listing. Only the seller can remove photos. The image file is deleted too.
+
+**Success: `204 No Content`**
+
+**Errors:** `400 INVALID_ID` (listing or photo id), `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 LISTING_NOT_FOUND`, `404 PHOTO_NOT_FOUND`, `500 INTERNAL_ERROR`.
+
+---
+
+### Showing Photos
+
+A photo's `url` is a path on the backend server, such as `/uploads/3f6c….jpg`. If the frontend runs on a different port, either proxy `/uploads` to the backend the same way as `/api`, or prefix the URL with the backend's address (e.g. `http://localhost:3000`).
 
 ---
 
@@ -211,6 +271,7 @@ Deleting a listing that has already been deleted returns `404`.
 - **Edit form:** send only the changed fields with `PATCH`. The response contains the updated listing, so no extra `GET` is needed.
 - **Mark as sold / pending / available:** send `PATCH` with only `{ "status": "..." }`.
 - **Delete:** send `DELETE`. Treat `204` as success. Treat `404` as "already gone".
+- **Photos:** after the listing is created, upload its photos with `POST /api/listings/:id/photos`. Use `listing.photos.length` to show how many more can be added (5 maximum).
 - **`401`:** redirect to login.
 - **`403`:** the user doesn't own the listing. Only show edit and delete controls when `listing.sellerId` matches the current user.
 - Validating in the browser gives faster feedback, but the server's validation is what counts.
@@ -225,7 +286,7 @@ These must be settled before this section is marked as agreed.
 | 2 | Final field names, ID type, category list, and condition list | Backend 1 |
 | 3 | Are `available` / `pending` / `sold` the right statuses? This draft allows any change between them | Team |
 | 4 | This draft uses hard delete. Is that OK, or should deleted listings be kept and hidden from browse/search (soft delete, which Backend 1's queries would need to filter out)? | Backend 1 + Backend 2 |
-| 5 | Are photos supported in the MVP? If yes, image URLs only, or file uploads? | Team |
+| 5 | Photos: this draft uses file uploads, up to 5 per listing, stored on the backend's disk. Is the `ListingPhoto` table OK? Should photos be reorderable? | Backend 1 + Frontend 2 |
 | 6 | Who provides a `GET` endpoint for the current user's own listings, needed by the "My Listings" management screen? | Backend 1 + Backend 2 |
 | 7 | Is the error format above adopted for the whole backend? | All backend developers |
 | 8 | `PATCH` (partial update) or `PUT` (full replacement)? This draft uses `PATCH` | Frontend 2 |

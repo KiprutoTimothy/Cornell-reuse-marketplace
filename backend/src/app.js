@@ -3,10 +3,21 @@
 // handlers last.
 const express = require('express');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
+const { UPLOAD_DIR, URL_PREFIX } = require('./utils/photoStorage');
 
 const app = express();
 
 app.use(express.json({ limit: '100kb' }));
+
+// Uploaded listing photos (Backend 2). nosniff stops browsers from treating a
+// file as anything other than the image type its extension says.
+app.use(
+  URL_PREFIX,
+  express.static(UPLOAD_DIR, {
+    index: false,
+    setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
+  }),
+);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });

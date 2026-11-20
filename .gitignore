@@ -159,3 +159,6 @@ vite.config.ts.timestamp-*
 # SQLite databases (local dev/test data, never committed)
 *.db
 *.db-journal
+
+# Uploaded listing photos (local files, never committed)
+backend/uploads/

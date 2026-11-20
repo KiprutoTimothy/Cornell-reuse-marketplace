@@ -25,4 +25,12 @@ const LIMITS = Object.freeze({
   PRICE_MAX: 10000,
 });
 
-module.exports = { CATEGORIES, CONDITIONS, STATUSES, LIMITS };
+const PHOTOS = Object.freeze({
+  MAX_PER_LISTING: 5,
+  MAX_FILE_BYTES: 5 * 1024 * 1024, // 5 MB
+  // Allowed image types → file extension used when saving.
+  TYPES: Object.freeze({ 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }),
+  FIELD_NAME: 'photos', // multipart form field the files must be sent in
+});
+
+module.exports = { CATEGORIES, CONDITIONS, STATUSES, LIMITS, PHOTOS };

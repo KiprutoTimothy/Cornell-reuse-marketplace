@@ -83,6 +83,11 @@ describe('validateCreateListing', () => {
     expect(errors).toEqual([{ field: 'status', message: expect.stringMatching(/creating/) }]);
   });
 
+  test('points to the photo upload endpoint when photos are sent as JSON', () => {
+    const { errors } = validateCreateListing({ ...valid(), photos: ['a.jpg'] });
+    expect(errors).toEqual([{ field: 'photos', message: expect.stringMatching(/\/photos/) }]);
+  });
+
   test('rejects unknown fields', () => {
     const { errors } = validateCreateListing({ ...valid(), color: 'red' });
     expect(errors).toEqual([{ field: 'color', message: 'Unknown field.' }]);

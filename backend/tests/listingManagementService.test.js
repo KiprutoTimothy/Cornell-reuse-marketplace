@@ -5,15 +5,25 @@ jest.mock('../src/lib/prisma', () => ({
     update: jest.fn(),
     delete: jest.fn(),
   },
+  listingPhoto: { delete: jest.fn() },
+}));
+
+// No real files in unit tests: the storage helpers are test doubles.
+jest.mock('../src/utils/photoStorage', () => ({
+  urlFor: (filename) => `/uploads/${filename}`,
+  hasImageSignature: jest.fn(),
+  removePhotoFiles: jest.fn(),
 }));
 
 const prisma = require('../src/lib/prisma');
+const storage = require('../src/utils/photoStorage');
 const AppError = require('../src/utils/AppError');
 const service = require('../src/services/listingManagementService');
 
+const { LISTING_INCLUDE } = service;
 const OWNER = 1;
 const OTHER = 2;
-const existing = { id: 10, sellerId: OWNER, title: 'Lamp', status: 'available' };
+const existing = { id: 10, sellerId: OWNER, title: 'Lamp', status: 'available', photos: [] };
 const validBody = { title: 'Lamp', category: 'furniture', condition: 'good', price: 5 };
 const prismaError = (code) => Object.assign(new Error(`prisma ${code}`), { code });
 
@@ -34,7 +44,10 @@ describe('createListing', () => {
   test('creates the listing with sellerId from the logged-in user', async () => {
     prisma.listing.create.mockResolvedValue({ id: 1, ...validBody, sellerId: OWNER });
     const listing = await service.createListing(OWNER, validBody);
-    expect(prisma.listing.create).toHaveBeenCalledWith({ data: { ...validBody, sellerId: OWNER } });
+    expect(prisma.listing.create).toHaveBeenCalledWith({
+      data: { ...validBody, sellerId: OWNER },
+      include: LISTING_INCLUDE,
+    });
     expect(listing.id).toBe(1);
   });
 
@@ -69,8 +82,12 @@ describe('updateListing', () => {
     prisma.listing.findUnique.mockResolvedValue(existing);
     prisma.listing.update.mockResolvedValue({ ...existing, price: 3 });
     const listing = await service.updateListing(OWNER, 10, { price: 3 });
-    expect(prisma.listing.findUnique).toHaveBeenCalledWith({ where: { id: 10 } });
-    expect(prisma.listing.update).toHaveBeenCalledWith({ where: { id: 10 }, data: { price: 3 } });
+    expect(prisma.listing.findUnique).toHaveBeenCalledWith({ where: { id: 10 }, include: LISTING_INCLUDE });
+    expect(prisma.listing.update).toHaveBeenCalledWith({
+      where: { id: 10 },
+      data: { price: 3 },
+      include: LISTING_INCLUDE,
+    });
     expect(listing.price).toBe(3);
   });
 
@@ -78,7 +95,11 @@ describe('updateListing', () => {
     prisma.listing.findUnique.mockResolvedValue(existing);
     prisma.listing.update.mockResolvedValue({ ...existing, status: 'sold' });
     await service.updateListing(OWNER, 10, { status: 'sold' });
-    expect(prisma.listing.update).toHaveBeenCalledWith({ where: { id: 10 }, data: { status: 'sold' } });
+    expect(prisma.listing.update).toHaveBeenCalledWith({
+      where: { id: 10 },
+      data: { status: 'sold' },
+      include: LISTING_INCLUDE,
+    });
   });
 
   test('missing listing → 404', async () => {
@@ -155,5 +176,130 @@ describe('deleteListing', () => {
     prisma.listing.delete.mockRejectedValue(prismaError('P2025'));
     const err = await appErrorFrom(() => service.deleteListing(OWNER, 10));
     expect(err.status).toBe(404);
+  });
+
+  test("removes the listing's photo files after deleting it", async () => {
+    const withPhotos = { ...existing, photos: [{ id: 1, url: '/uploads/a.jpg', position: 0 }] };
+    prisma.listing.findUnique.mockResolvedValue(withPhotos);
+    prisma.listing.delete.mockResolvedValue(withPhotos);
+    await service.deleteListing(OWNER, 10);
+    expect(storage.removePhotoFiles).toHaveBeenCalledWith(['/uploads/a.jpg']);
+  });
+
+  test('keeps photo files when the delete fails', async () => {
+    const withPhotos = { ...existing, photos: [{ id: 1, url: '/uploads/a.jpg', position: 0 }] };
+    prisma.listing.findUnique.mockResolvedValue(withPhotos);
+    prisma.listing.delete.mockRejectedValue(new Error('boom'));
+    await expect(service.deleteListing(OWNER, 10)).rejects.toThrow('boom');
+    expect(storage.removePhotoFiles).not.toHaveBeenCalled();
+  });
+});
+
+describe('addPhotos', () => {
+  const file = (name, mimetype = 'image/jpeg') => ({
+    filename: `${name}.jpg`,
+    originalname: `${name}.jpg`,
+    path: `/tmp/${name}.jpg`,
+    mimetype,
+  });
+
+  test('saves photos after existing ones, in upload order', async () => {
+    const listing = { ...existing, photos: [{ id: 1, url: '/uploads/old.jpg', position: 0 }] };
+    prisma.listing.findUnique.mockResolvedValue(listing);
+    storage.hasImageSignature.mockResolvedValue(true);
+    prisma.listing.update.mockResolvedValue({ ...listing, photos: [] });
+
+    await service.addPhotos(OWNER, 10, [file('a'), file('b')]);
+
+    expect(prisma.listing.update).toHaveBeenCalledWith({
+      where: { id: 10 },
+      data: {
+        photos: {
+          create: [
+            { url: '/uploads/a.jpg', position: 1 },
+            { url: '/uploads/b.jpg', position: 2 },
+          ],
+        },
+      },
+      include: LISTING_INCLUDE,
+    });
+    expect(storage.removePhotoFiles).not.toHaveBeenCalled();
+  });
+
+  test('no files → 400 VALIDATION_ERROR on the photos field', async () => {
+    prisma.listing.findUnique.mockResolvedValue(existing);
+    const err = await appErrorFrom(() => service.addPhotos(OWNER, 10, undefined));
+    expect(err).toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+    expect(err.details[0].field).toBe('photos');
+  });
+
+  test('a file whose bytes are not an image → 400, and every uploaded file is removed', async () => {
+    prisma.listing.findUnique.mockResolvedValue(existing);
+    storage.hasImageSignature.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const err = await appErrorFrom(() => service.addPhotos(OWNER, 10, [file('ok'), file('fake')]));
+    expect(err.status).toBe(400);
+    expect(err.details[0].message).toMatch(/fake\.jpg/);
+    expect(prisma.listing.update).not.toHaveBeenCalled();
+    expect(storage.removePhotoFiles).toHaveBeenCalledWith(['/uploads/ok.jpg', '/uploads/fake.jpg']);
+  });
+
+  test('going over 5 photos → 400 and files removed', async () => {
+    const full = {
+      ...existing,
+      photos: [0, 1, 2, 3].map((i) => ({ id: i + 1, url: `/uploads/${i}.jpg`, position: i })),
+    };
+    prisma.listing.findUnique.mockResolvedValue(full);
+    storage.hasImageSignature.mockResolvedValue(true);
+    const err = await appErrorFrom(() => service.addPhotos(OWNER, 10, [file('a'), file('b')]));
+    expect(err.status).toBe(400);
+    expect(storage.removePhotoFiles).toHaveBeenCalledWith(['/uploads/a.jpg', '/uploads/b.jpg']);
+  });
+
+  test('non-owner → 403 and files removed', async () => {
+    prisma.listing.findUnique.mockResolvedValue(existing);
+    const err = await appErrorFrom(() => service.addPhotos(OTHER, 10, [file('a')]));
+    expect(err.status).toBe(403);
+    expect(storage.removePhotoFiles).toHaveBeenCalledWith(['/uploads/a.jpg']);
+  });
+
+  test('database failure → rethrown and files removed', async () => {
+    prisma.listing.findUnique.mockResolvedValue(existing);
+    storage.hasImageSignature.mockResolvedValue(true);
+    prisma.listing.update.mockRejectedValue(new Error('disk I/O error'));
+    await expect(service.addPhotos(OWNER, 10, [file('a')])).rejects.toThrow('disk I/O error');
+    expect(storage.removePhotoFiles).toHaveBeenCalledWith(['/uploads/a.jpg']);
+  });
+});
+
+describe('deletePhoto', () => {
+  const withPhoto = { ...existing, photos: [{ id: 7, url: '/uploads/p.jpg', position: 0 }] };
+
+  test('owner deletes a photo; its file is removed', async () => {
+    prisma.listing.findUnique.mockResolvedValue(withPhoto);
+    prisma.listingPhoto.delete.mockResolvedValue({});
+    await service.deletePhoto(OWNER, 10, 7);
+    expect(prisma.listingPhoto.delete).toHaveBeenCalledWith({ where: { id: 7 } });
+    expect(storage.removePhotoFiles).toHaveBeenCalledWith(['/uploads/p.jpg']);
+  });
+
+  test('photo not on this listing → 404 PHOTO_NOT_FOUND', async () => {
+    prisma.listing.findUnique.mockResolvedValue(withPhoto);
+    const err = await appErrorFrom(() => service.deletePhoto(OWNER, 10, 99));
+    expect(err).toMatchObject({ status: 404, code: 'PHOTO_NOT_FOUND' });
+    expect(prisma.listingPhoto.delete).not.toHaveBeenCalled();
+  });
+
+  test('non-owner → 403', async () => {
+    prisma.listing.findUnique.mockResolvedValue(withPhoto);
+    const err = await appErrorFrom(() => service.deletePhoto(OTHER, 10, 7));
+    expect(err.status).toBe(403);
+    expect(prisma.listingPhoto.delete).not.toHaveBeenCalled();
+  });
+
+  test('photo deleted concurrently (P2025) → 404 PHOTO_NOT_FOUND', async () => {
+    prisma.listing.findUnique.mockResolvedValue(withPhoto);
+    prisma.listingPhoto.delete.mockRejectedValue(prismaError('P2025'));
+    const err = await appErrorFrom(() => service.deletePhoto(OWNER, 10, 7));
+    expect(err.code).toBe('PHOTO_NOT_FOUND');
   });
 });

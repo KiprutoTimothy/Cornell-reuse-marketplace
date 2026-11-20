@@ -73,6 +73,7 @@ function validate(body, { allowed, required, isCreate }) {
     if (allowed.includes(field)) continue;
     let message = 'Unknown field.';
     if (SERVER_FIELDS.includes(field)) message = `${field} is set by the server and cannot be sent.`;
+    else if (field === 'photos') message = 'Photos are uploaded separately with POST /api/listings/:id/photos.';
     else if (isCreate && field === 'status') message = 'Status cannot be set when creating a listing.';
     errors.push({ field, message });
   }

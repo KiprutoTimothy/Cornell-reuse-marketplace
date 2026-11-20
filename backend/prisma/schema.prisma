@@ -36,6 +36,21 @@ model Listing {
   seller      User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  photos      ListingPhoto[]
 
   @@index([sellerId])
+}
+
+// PROVISIONAL (proposed by Backend 2, for Backend 1 to approve): up to 5
+// photos per listing, uploaded via POST /api/listings/:id/photos. Files live
+// in backend/uploads/ and are served at `url` (e.g. /uploads/<uuid>.jpg).
+model ListingPhoto {
+  id        Int      @id @default(autoincrement())
+  listingId Int
+  listing   Listing  @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  url       String
+  position  Int // display order, 0 = first
+  createdAt DateTime @default(now())
+
+  @@index([listingId])
 }
