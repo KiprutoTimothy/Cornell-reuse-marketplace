@@ -1,0 +1,278 @@
+###############################################################################
+# Listing API: sample requests (Backend 2)
+#
+# Every request for creating, editing, deleting listings and managing their
+# photos, with the response you should get. Contract: docs/api-contracts.md
+#
+# HOW TO USE (VS Code)
+#   1. Install the "REST Client" extension (humao.rest-client).
+#   2. Start the backend:  cd backend && npm run db:seed && npm run dev
+#   3. Open this file and click "Send Request" above each request,
+#      from top to bottom. Later requests reuse the id of the listing
+#      and photo created earlier, so run them in order.
+#
+# WHO YOU ARE
+#   Until real login exists, the X-User-Id header picks a seeded user:
+#   1 = Alice (owns the listings created below), 2 = Bob (not the owner).
+#
+# Without VS Code? The main requests also have a curl version in a comment.
+# They're written for bash / Git Bash; run them from the repository root
+# and replace <id> and <photoId> with real values.
+#
+# Running the whole file leaves one new listing behind ("Box of hangers");
+# everything else it creates is deleted again by the end.
+###############################################################################
+
+@baseUrl = http://localhost:3000
+@owner = 1
+@otherUser = 2
+
+### Is the server running?
+# Expect: 200 {"status":"ok"}
+GET {{baseUrl}}/api/health
+
+
+###############################################################################
+# CREATE
+###############################################################################
+
+### Create a listing
+# Expect: 201 with { listing }: status "available", sellerId 1, photos []
+# curl -X POST localhost:3000/api/listings -H "X-User-Id: 1" -H "Content-Type: application/json" \
+#      -d '{"title":"IKEA desk lamp","description":"Works great, includes bulb.","category":"furniture","condition":"good","price":5,"location":"North Campus"}'
+# @name createListing
+POST {{baseUrl}}/api/listings
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{
+  "title": "IKEA desk lamp",
+  "description": "Works great, includes bulb.",
+  "category": "furniture",
+  "condition": "good",
+  "price": 5,
+  "location": "North Campus"
+}
+
+### Create a free listing with only the required fields
+# Expect: 201; description and location default to ""
+POST {{baseUrl}}/api/listings
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{
+  "title": "Box of hangers",
+  "category": "other",
+  "condition": "fair",
+  "price": 0
+}
+
+### ERROR: not logged in (no X-User-Id header)
+# Expect: 401 UNAUTHENTICATED
+POST {{baseUrl}}/api/listings
+Content-Type: application/json
+
+{ "title": "Lamp", "category": "furniture", "condition": "good", "price": 5 }
+
+### ERROR: several invalid fields at once
+# Expect: 400 VALIDATION_ERROR, details for category, condition (missing) and price (a string)
+POST {{baseUrl}}/api/listings
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{ "title": "Lamp", "category": "cars", "price": "5" }
+
+### ERROR: trying to set the seller
+# Expect: 400 VALIDATION_ERROR, details: sellerId "is set by the server"
+POST {{baseUrl}}/api/listings
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{ "title": "Lamp", "category": "furniture", "condition": "good", "price": 5, "sellerId": 2 }
+
+
+###############################################################################
+# EDIT (PATCH sends only the fields that change)
+###############################################################################
+
+@listingId = {{createListing.response.body.$.listing.id}}
+
+### Edit price and description
+# Expect: 200 with the updated listing; other fields unchanged
+# curl -X PATCH localhost:3000/api/listings/<id> -H "X-User-Id: 1" -H "Content-Type: application/json" -d '{"price":3}'
+PATCH {{baseUrl}}/api/listings/{{listingId}}
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{ "price": 3, "description": "Price drop! Works great, includes bulb." }
+
+### Mark as sold
+# Expect: 200, status "sold"
+PATCH {{baseUrl}}/api/listings/{{listingId}}
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{ "status": "sold" }
+
+### Mark as available again
+# Expect: 200, status "available"
+PATCH {{baseUrl}}/api/listings/{{listingId}}
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{ "status": "available" }
+
+### ERROR: someone else's listing
+# Expect: 403 FORBIDDEN
+PATCH {{baseUrl}}/api/listings/{{listingId}}
+X-User-Id: {{otherUser}}
+Content-Type: application/json
+
+{ "price": 1 }
+
+### ERROR: nothing to update
+# Expect: 400 VALIDATION_ERROR, "Provide at least one field to update."
+PATCH {{baseUrl}}/api/listings/{{listingId}}
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{}
+
+### ERROR: id is not a number
+# Expect: 400 INVALID_ID
+PATCH {{baseUrl}}/api/listings/abc
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{ "price": 1 }
+
+### ERROR: listing doesn't exist
+# Expect: 404 LISTING_NOT_FOUND
+PATCH {{baseUrl}}/api/listings/999999
+X-User-Id: {{owner}}
+Content-Type: application/json
+
+{ "price": 1 }
+
+
+###############################################################################
+# PHOTOS (multipart/form-data, field name "photos")
+###############################################################################
+
+### Upload one photo
+# Expect: 201 with { listing }, photos has 1 entry with a /uploads/... url
+# curl -X POST localhost:3000/api/listings/<id>/photos -H "X-User-Id: 1" \
+#      -F "photos=@docs/sample-photo.png;type=image/png"
+# @name uploadPhoto
+POST {{baseUrl}}/api/listings/{{listingId}}/photos
+X-User-Id: {{owner}}
+Content-Type: multipart/form-data; boundary=SampleBoundary
+
+--SampleBoundary
+Content-Disposition: form-data; name="photos"; filename="sample-photo.png"
+Content-Type: image/png
+
+< ./sample-photo.png
+--SampleBoundary--
+
+### Upload two more photos in one request
+# Expect: 201, photos has 3 entries in order (positions 0, 1, 2)
+# curl ... -F "photos=@docs/sample-photo.png;type=image/png" -F "photos=@docs/sample-photo.png;type=image/png"
+POST {{baseUrl}}/api/listings/{{listingId}}/photos
+X-User-Id: {{owner}}
+Content-Type: multipart/form-data; boundary=SampleBoundary
+
+--SampleBoundary
+Content-Disposition: form-data; name="photos"; filename="second.png"
+Content-Type: image/png
+
+< ./sample-photo.png
+--SampleBoundary
+Content-Disposition: form-data; name="photos"; filename="third.png"
+Content-Type: image/png
+
+< ./sample-photo.png
+--SampleBoundary--
+
+@photoId = {{uploadPhoto.response.body.$.listing.photos[0].id}}
+@photoUrl = {{uploadPhoto.response.body.$.listing.photos[0].url}}
+
+### View the first photo
+# Expect: 200, Content-Type image/png (a red square with a light stripe)
+GET {{baseUrl}}{{photoUrl}}
+
+### ERROR: a text file pretending to be a PNG
+# Expect: 400 VALIDATION_ERROR, details field "photos": Not a valid image file
+POST {{baseUrl}}/api/listings/{{listingId}}/photos
+X-User-Id: {{owner}}
+Content-Type: multipart/form-data; boundary=SampleBoundary
+
+--SampleBoundary
+Content-Disposition: form-data; name="photos"; filename="fake.png"
+Content-Type: image/png
+
+this is not an image
+--SampleBoundary--
+
+### ERROR: wrong form field name
+# Expect: 400 VALIDATION_ERROR, 'Send photos in the "photos" form field'
+POST {{baseUrl}}/api/listings/{{listingId}}/photos
+X-User-Id: {{owner}}
+Content-Type: multipart/form-data; boundary=SampleBoundary
+
+--SampleBoundary
+Content-Disposition: form-data; name="image"; filename="sample-photo.png"
+Content-Type: image/png
+
+< ./sample-photo.png
+--SampleBoundary--
+
+### ERROR: no file attached
+# Expect: 400 VALIDATION_ERROR, "Attach at least one photo"
+POST {{baseUrl}}/api/listings/{{listingId}}/photos
+X-User-Id: {{owner}}
+
+### ERROR: someone else's listing
+# Expect: 403 FORBIDDEN (nothing is saved)
+POST {{baseUrl}}/api/listings/{{listingId}}/photos
+X-User-Id: {{otherUser}}
+Content-Type: multipart/form-data; boundary=SampleBoundary
+
+--SampleBoundary
+Content-Disposition: form-data; name="photos"; filename="sample-photo.png"
+Content-Type: image/png
+
+< ./sample-photo.png
+--SampleBoundary--
+
+### Remove the first photo
+# Expect: 204, no body. Re-running "View the first photo" now gives 404.
+# curl -X DELETE localhost:3000/api/listings/<id>/photos/<photoId> -H "X-User-Id: 1"
+DELETE {{baseUrl}}/api/listings/{{listingId}}/photos/{{photoId}}
+X-User-Id: {{owner}}
+
+### ERROR: photo already removed
+# Expect: 404 PHOTO_NOT_FOUND
+DELETE {{baseUrl}}/api/listings/{{listingId}}/photos/{{photoId}}
+X-User-Id: {{owner}}
+
+
+###############################################################################
+# DELETE
+###############################################################################
+
+### ERROR: someone else's listing
+# Expect: 403 FORBIDDEN
+DELETE {{baseUrl}}/api/listings/{{listingId}}
+X-User-Id: {{otherUser}}
+
+### Delete the listing (and its remaining photos)
+# Expect: 204, no body
+# curl -X DELETE localhost:3000/api/listings/<id> -H "X-User-Id: 1"
+DELETE {{baseUrl}}/api/listings/{{listingId}}
+X-User-Id: {{owner}}
+
+### ERROR: already deleted
+# Expect: 404 LISTING_NOT_FOUND
+DELETE {{baseUrl}}/api/listings/{{listingId}}
+X-User-Id: {{owner}}
