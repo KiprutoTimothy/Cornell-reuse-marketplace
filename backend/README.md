@@ -1,0 +1,54 @@
+# Backend
+
+Node.js + Express 5 + Prisma 6 + SQLite. JavaScript (CommonJS). Requires Node 22.9 or newer.
+
+## Setup
+
+```bash
+cd backend
+cp .env.example .env     # DATABASE_URL and PORT
+npm install
+npm run db:push          # create/update dev.db from prisma/schema.prisma (also generates the Prisma client)
+npm run db:seed          # 2 users (ids 1 and 2) and 3 sample listings
+npm run dev              # http://localhost:3000, restarts on file changes
+```
+
+Check it works: `curl http://localhost:3000/api/health` → `{"status":"ok"}`
+
+| Script | What it does |
+|---|---|
+| `npm start` / `npm run dev` | Run the server (dev = auto-restart) |
+| `npm test` | Run all Jest tests |
+| `npm run db:push` | Apply schema changes to `dev.db` |
+| `npm run db:seed` | Reset sample data |
+| `npm run db:reset` | Wipe the database, re-apply the schema, re-seed |
+| `npm run db:studio` | Browse the database in the browser |
+
+npm 12 blocks package install scripts unless they're approved. Prisma's are pre-approved in `package.json` (`allowScripts`), so `npm install` works without extra steps.
+
+## Structure and ownership
+
+```
+prisma/schema.prisma      Listing: Backend 1 · User: Backend 3 (PROVISIONAL, see file header)
+prisma/seed.js            Sample data for local development
+src/app.js                Builds the Express app; each feature mounts its router here (one line)
+src/server.js             Starts the server
+src/lib/prisma.js         Shared Prisma client: always import this, never `new PrismaClient()`
+src/constants/listing.js  Allowed categories, conditions, statuses, field limits (PROVISIONAL)
+src/middleware/
+  requireAuth.js          TEMPORARY placeholder: Backend 3 replaces it
+  errorHandler.js         Shared 404 + error formatter
+src/utils/AppError.js     Throw this for expected errors (400/401/403/404...)
+src/routes/ controllers/ services/ validators/   Feature code, one file per feature
+tests/                    Jest + Supertest
+```
+
+## Conventions
+
+- **Errors:** throw `new AppError(status, code, message, details?)`. The error handler responds with
+  `{ "error": { "code", "message", "details"? } }`. Any other thrown error becomes a generic `500 INTERNAL_ERROR`.
+  Express 5 catches errors from `async` handlers automatically, so there's no need for try/catch just to forward them.
+- **Auth interface:** protected routes use `requireAuth`. On success it sets `req.user = { id: <number> }`; otherwise it responds `401 UNAUTHENTICATED`.
+  **Until Backend 3's real version lands**, send `X-User-Id: 1` (or `2`) in requests to act as a seeded user. This works only outside `NODE_ENV=production`.
+- **Database:** while the schema is provisional, use `npm run db:push` (no migration files). Switch to `prisma migrate` once Backend 1 finalizes the schema.
+- **Tests:** mock the database with `jest.mock('../src/lib/prisma')`, and test HTTP endpoints by importing `src/app.js` with Supertest.

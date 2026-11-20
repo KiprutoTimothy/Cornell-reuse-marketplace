@@ -1,0 +1,41 @@
+// PROVISIONAL SCHEMA, created with the backend skeleton so development can start.
+//   - Listing model: owned by Backend 1. Field names, types and defaults are a
+//     proposal (see docs/api-contracts.md) and may change.
+//   - User model: owned by Backend 3. Only the fields listings need are here;
+//     auth fields (password hash, etc.) are Backend 3's to add.
+// Until the schema is final, use `npm run db:push` (no migration files) so we
+// don't commit migrations that will immediately be replaced.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique
+  name      String
+  createdAt DateTime  @default(now())
+  listings  Listing[]
+}
+
+model Listing {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String   @default("")
+  category    String // validated in app code against src/constants/listing.js
+  condition   String // validated in app code against src/constants/listing.js
+  price       Float // US dollars; 0 = free
+  location    String   @default("")
+  status      String   @default("available") // available | pending | sold
+  sellerId    Int
+  seller      User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([sellerId])
+}
