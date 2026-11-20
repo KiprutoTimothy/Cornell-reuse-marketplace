@@ -90,6 +90,8 @@ The five endpoints below already work and follow the draft contract in [`docs/ap
 
 Required on create: `title`, `category`, `condition`, `price`. Optional: `description`, `location`.
 
+**Try every request yourself:** [`docs/listing-requests.http`](listing-requests.http) has each request above, plus the main errors, with the response to expect. Open it in VS Code with the REST Client extension and click "Send Request".
+
 - **Dropdown values must match exactly,** including lowercase and `like_new`.
 - **Send `price` as a number,** for example `Number(input)`. The string `"5"` is rejected.
 - **Only send form fields.** Unknown fields are rejected, including `id`, `sellerId` and timestamps. When editing, send only the fields that changed. An empty `PATCH` returns 400.
