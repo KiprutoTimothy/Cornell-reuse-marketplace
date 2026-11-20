@@ -6,7 +6,7 @@ The backend skeleton and the listing create, update and delete API are built and
 
 | What | Where |
 | --- | --- |
-| Code | Branch `feature/listing-creation`, not merged into `main` yet |
+| Code | On `main` (merged 2026-11-20) |
 | API contract (draft) | [`docs/api-contracts.md`](api-contracts.md), section "Listing Creation and Management" |
 | Backend setup and file ownership | [`backend/README.md`](../backend/README.md) |
 | Tests | 108 passing (`npm test`), plus an integration suite against a real SQLite file (`npm run test:integration`) |
