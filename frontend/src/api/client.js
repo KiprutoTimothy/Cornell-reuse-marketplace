@@ -17,7 +17,7 @@ export async function apiFetch(path, { method = 'GET', json, formData } = {}) {
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   } else if (userId) {
-    headers['X-User-Id'] = String(userId); // placeholder until Backend 3 replaces requireAuth.js
+    headers['X-User-Id'] = String(userId); // placeholder until backend 3 replace requireAuth.js
   }
 
   let body;
@@ -25,12 +25,11 @@ export async function apiFetch(path, { method = 'GET', json, formData } = {}) {
     headers['Content-Type'] = 'application/json';
     body = JSON.stringify(json);
   } else if (formData) {
-    body = formData; // do NOT set Content-Type; the browser adds the boundary
+    body = formData;
   }
 
-  // Note: if Backend 3 uses session cookies instead of Bearer tokens, add `credentials: 'include'` here.
   const res = await fetch(`/api${path}`, { method, headers, body });
-  if (res.status === 204) return null; // delete responses have no body
+  if (res.status === 204) return null;
 
   const data = await res.json().catch(() => null);
   if (!res.ok) {
@@ -40,7 +39,6 @@ export async function apiFetch(path, { method = 'GET', json, formData } = {}) {
   return data;
 }
 
-// One readable string for banner-style errors
 export function errorSummary(err) {
   if (err instanceof ApiError && err.details.length) {
     return err.details.map((d) => d.message).join(' ');
