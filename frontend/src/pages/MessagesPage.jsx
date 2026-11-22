@@ -3,7 +3,6 @@ import { useAuth } from '../auth/AuthContext';
 import { listConversations, sendMessage } from '../api/messages';
 import ContactSeller from '../components/ContactSeller';
 
-// Seeded listings from backend/prisma/seed.js so ContactSeller can be demoed before Frontend 1 merges
 const DEMO_LISTINGS = [
   { id: 2, title: 'Mini fridge', price: 40, sellerId: 1, sellerName: 'Alice Student' },
   { id: 3, title: 'Intro to Algorithms (CLRS)', price: 0, sellerId: 2, sellerName: 'Bob Student' },
@@ -72,7 +71,7 @@ export default function MessagesPage() {
           minHeight: 360,
         }}
       >
-        {/* Left: conversation list */}
+        {/* conversation list */}
         <div style={{ borderRight: '1px solid var(--border)', padding: 12 }}>
           <h2 style={{ fontSize: 16 }}>Conversations</h2>
           {threads.length === 0 ? (
@@ -114,7 +113,7 @@ export default function MessagesPage() {
           )}
         </div>
 
-        {/* Right: active chat */}
+        {/* active chat */}
         <div style={{ padding: 12, display: 'flex', flexDirection: 'column' }}>
           {!activeThread ? (
             <p>Select a conversation to view messages.</p>
@@ -164,7 +163,7 @@ export default function MessagesPage() {
         </div>
       </div>
 
-      {/* Prototype preview of the reusable ContactSeller component */}
+      {/* prototype preview of reusable ContactSeller component */}
       <section style={{ marginTop: 24, padding: 12, border: '1px solid var(--border)', borderRadius: 6 }}>
         <div style={{ fontSize: 14, marginBottom: 8 }}>
           <strong>Demo: Test reusable Contact Seller chat popup</strong> (sample item: {demoListing.title} by {demoListing.sellerName})
