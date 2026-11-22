@@ -1,6 +1,6 @@
 import { apiFetch } from './client';
 
-// Flip to false once Backend 3 implements messaging endpoints
+// make false once messaging endpoints made
 const USE_MOCK_MESSAGES = true;
 const MOCK_THREADS_KEY = 'reuse_mock_threads';
 
