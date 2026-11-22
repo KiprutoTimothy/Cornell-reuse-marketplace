@@ -95,7 +95,7 @@ export default function LoginPage() {
         Need an account? <Link to="/register">Register here</Link>
       </p>
 
-      {/* Prototype helper matching backend/prisma/seed.js users */}
+      {/* prototype helper same as backend/prisma/seed.js users */}
       <div style={{ marginTop: 24, padding: 12, border: '1px solid var(--border)', borderRadius: 6 }}>
         <div style={{ fontSize: 14, marginBottom: 8 }}>
           <strong>Prototype quick-fill (seeded DB users):</strong>
