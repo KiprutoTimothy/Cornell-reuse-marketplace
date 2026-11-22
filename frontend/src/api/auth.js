@@ -1,10 +1,9 @@
 import { ApiError, apiFetch } from './client';
 
-// Flip to false once Backend 3 implements /api/auth/* endpoints
+// make false once /api/auth/* endpoints made
 const USE_MOCK_AUTH = true;
 const MOCK_USERS_KEY = 'reuse_mock_users';
 
-// Matches backend/prisma/seed.js so X-User-Id works with Backend 2's SQLite DB
 const SEEDED_USERS = [
   { id: 1, email: 'alice@cornell.edu', name: 'Alice Student' },
   { id: 2, email: 'bob@cornell.edu', name: 'Bob Student' },
@@ -38,7 +37,6 @@ export async function login({ email, password }) {
     throw new ApiError(401, 'INVALID_CREDENTIALS', 'No account found for that Cornell email. Try alice@cornell.edu or register.');
   }
 
-  // Keep token: null in mock mode so api/client.js sends X-User-Id to Backend 2
   return { user: { id: found.id, email: found.email, name: found.name }, token: null };
 }
 
