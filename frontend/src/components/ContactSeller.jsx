@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { getListingConversation, sendMessage } from '../api/messages';
 
-// Drop-in component for Frontend 1's Listing Detail page:
+// add component for listing detail page:
 // <ContactSeller listing={listing} sellerName={listing.seller?.name} />
 export default function ContactSeller({ listing, sellerName }) {
   const { user } = useAuth();
@@ -16,7 +16,7 @@ export default function ContactSeller({ listing, sellerName }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
 
-  // Hide contact button on your own listing
+  // hide contact button on your listing
   const isOwner = user && listing && user.id === listing.sellerId;
 
   useEffect(() => {
