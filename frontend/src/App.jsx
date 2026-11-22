@@ -1,7 +1,5 @@
 import { BrowserRouter, Routes, Route, Link, Navigate } from 'react-router-dom';
 import CreateListingPage from './pages/CreateListingPage';
-import EditListingPage from './pages/EditListingPage';
-import MyListingsPage from './pages/MyListingsPage';
 
 export default function App() {
   return (
@@ -12,8 +10,9 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/listings/new" replace />} />
         <Route path="/listings/new" element={<CreateListingPage />} />
-        <Route path="/listings/:id/edit" element={<EditListingPage />} />
-        <Route path="/my-listings" element={<MyListingsPage />} />
+        {/* STUBS: replace with real pages once the endpoints exist */}
+        <Route path="/listings/:id/edit" element={<div>Edit listing (pending GET /listings/:id)</div>} />
+        <Route path="/my-listings" element={<div>My listings (pending GET /users/me/listings)</div>} />
         <Route path="*" element={<main><p>Page not found.</p></main>} />
       </Routes>
     </BrowserRouter>
