@@ -76,7 +76,7 @@ export default function App() {
             }
           />
 
-          {/* STUBS from Frontend 2: replace with real pages once Backend 1 endpoints exist */}
+          {/* replace with real pages once backend 1 */}
           <Route
             path="/listings/:id/edit"
             element={
