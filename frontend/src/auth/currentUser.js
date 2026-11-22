@@ -25,7 +25,6 @@ export function getAuthToken() {
   return getAuthSession()?.token ?? null;
 }
 
-// Preserved for Frontend 2 (OwnerActions) and api/client.js
 export function getCurrentUserId() {
   return getCurrentUser()?.id ?? null;
 }
