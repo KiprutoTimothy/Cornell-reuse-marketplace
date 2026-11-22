@@ -1,4 +1,4 @@
-import { getCurrentUserId } from '../auth/currentUser';
+import { getAuthToken, getCurrentUserId } from '../auth/currentUser';
 
 export class ApiError extends Error {
   constructor(status, code, message, details = []) {
@@ -11,8 +11,14 @@ export class ApiError extends Error {
 
 export async function apiFetch(path, { method = 'GET', json, formData } = {}) {
   const headers = {};
+  const token = getAuthToken();
   const userId = getCurrentUserId();
-  if (userId) headers['X-User-Id'] = String(userId); // placeholder auth
+
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  } else if (userId) {
+    headers['X-User-Id'] = String(userId); // placeholder until Backend 3 replaces requireAuth.js
+  }
 
   let body;
   if (json !== undefined) {
@@ -22,6 +28,7 @@ export async function apiFetch(path, { method = 'GET', json, formData } = {}) {
     body = formData; // do NOT set Content-Type; the browser adds the boundary
   }
 
+  // Note: if Backend 3 uses session cookies instead of Bearer tokens, add `credentials: 'include'` here.
   const res = await fetch(`/api${path}`, { method, headers, body });
   if (res.status === 204) return null; // delete responses have no body
 
@@ -39,7 +46,7 @@ export function errorSummary(err) {
     return err.details.map((d) => d.message).join(' ');
   }
   if (err instanceof ApiError && err.status === 401) return 'Please log in to continue.';
-  if (err instanceof ApiError && err.status === 403) return "You can only change your own listings.";
+  if (err instanceof ApiError && err.status === 403) return 'You can only change your own listings.';
   if (err instanceof ApiError && err.status === 404) return 'That listing no longer exists.';
   return err.message || 'Something went wrong';
 }

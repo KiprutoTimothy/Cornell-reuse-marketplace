@@ -1,6 +1,31 @@
-// TEMPORARY: until Backend 3 / Frontend 3 ship real login.
-// Acts as seeded user 1 (or 2). Change with: localStorage.setItem('userId', '2')
+const SESSION_KEY = 'reuse_auth_session';
+
+export function getAuthSession() {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthSession(session) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+}
+
+export function clearAuthSession() {
+  localStorage.removeItem(SESSION_KEY);
+}
+
+export function getCurrentUser() {
+  return getAuthSession()?.user ?? null;
+}
+
+export function getAuthToken() {
+  return getAuthSession()?.token ?? null;
+}
+
+// Preserved for Frontend 2 (OwnerActions) and api/client.js
 export function getCurrentUserId() {
-  const stored = localStorage.getItem('userId');
-  return stored ? Number(stored) : 1;
+  return getCurrentUser()?.id ?? null;
 }
