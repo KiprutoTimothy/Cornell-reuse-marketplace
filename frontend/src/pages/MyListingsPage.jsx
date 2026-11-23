@@ -1,60 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { getMyListings, updateListing, deleteListing } from '../api/listings';
-import { errorSummary } from '../api/client';
-import { STATUSES } from '../constants/listings';
+import React from "react";
+import { Eye, MessageCircle, Plus, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 
-export default function MyListingsPage() {
-  const [listings, setListings] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    getMyListings().then((r) => setListings(r.listings)).catch((e) => setError(errorSummary(e)));
-  }, []);
-
-  async function changeStatus(id, status) {
-    setError('');
-    try {
-      const { listing } = await updateListing(id, { status });
-      setListings((ls) => ls.map((l) => (l.id === id ? listing : l)));
-    } catch (e) { setError(errorSummary(e)); }
-  }
-
-  async function remove(id) {
-    if (!window.confirm('Delete this listing and its photos? This cannot be undone.')) return;
-    setError('');
-    try {
-      await deleteListing(id);
-      setListings((ls) => ls.filter((l) => l.id !== id));
-    } catch (e) { setError(errorSummary(e)); }
-  }
-
-  if (!listings && !error) return <main>Loading…</main>;
-
-  return (
-    <main>
-      <h1>My listings</h1>
-      <Link to="/listings/new">+ New listing</Link>
-      {error && <p role="alert" style={{ color: 'crimson' }}>{error}</p>}
-      {listings?.length === 0 && <p>You haven't posted anything yet.</p>}
-      <ul style={{ listStyle: 'none', padding: 0 }}>
-        {listings?.map((l) => (
-          <li key={l.id} style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12 }}>
-            {l.photos[0]
-              ? <img src={l.photos[0].url} alt="" width={64} height={64} style={{ objectFit: 'cover' }} />
-              : <div style={{ width: 64, height: 64, background: '#ddd' }} />}
-            <div style={{ flex: 1 }}>
-              <strong>{l.title}</strong>
-              <div>{l.price === 0 ? 'Free' : `$${l.price.toFixed(2)}`}</div>
-            </div>
-            <select value={l.status} onChange={(e) => changeStatus(l.id, e.target.value)}>
-              {STATUSES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-            </select>
-            <Link to={`/listings/${l.id}/edit`}>Edit</Link>
-            <button onClick={() => remove(l.id)}>Delete</button>
-          </li>
-        ))}
-      </ul>
-    </main>
-  );
+export default function MyListingsPage({ listings, onDelete, onToggleStatus }) {
+  const navigate=useNavigate(); const mine=listings.filter(l=>l.owner);
+  return <main className="page-shell page-top"><div className="page-title-row"><div><div className="eyebrow red">Dashboard</div><h1>My Listings</h1><p className="muted">Manage your posted items and track activity.</p></div><button className="btn btn-primary" onClick={()=>navigate('/create')}><Plus size={17}/> Post new listing</button></div><div className="stat-grid"><div className="stat-card"><strong>{mine.reduce((a,b)=>a+b.views,0)}</strong><span><Eye size={16}/> Total views</span></div><div className="stat-card"><strong>{mine.reduce((a,b)=>a+b.messages,0)}</strong><span><MessageCircle size={16}/> Messages</span></div><div className="stat-card"><strong>{mine.filter(x=>x.status==='Active').length}</strong><span>Active listings</span></div><div className="stat-card"><strong>{mine.filter(x=>x.status==='Sold').length}</strong><span>Completed</span></div></div><div className="table-card"><div className="table-row table-head"><span>Listing</span><span>Status</span><span>Views</span><span>Messages</span><span>Availability</span><span>Actions</span></div>{mine.map(l=><div className="table-row" key={l.id}><div className="mini-listing"><img src={l.image} alt=""/><div><strong>{l.title}</strong><small>{l.price===0?'Free':`$${l.price}`}</small></div></div><span><button className={`status-pill ${l.status==='Sold'?'sold':''}`} onClick={()=>onToggleStatus(l.id)}>{l.status}</button></span><span>{l.views}</span><span>{l.messages}</span><span>{l.availability}</span><span className="action-row"><button className="btn btn-ghost btn-small" onClick={()=>navigate(`/listing/${l.id}`)}>View</button><button className="icon-btn danger" onClick={()=>onDelete(l.id)}><Trash2 size={16}/></button></span></div>)}{mine.length===0&&<div className="empty-state">You have not posted anything yet.</div>}</div></main>;
 }
