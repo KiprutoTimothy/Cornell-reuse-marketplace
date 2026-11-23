@@ -1,31 +1,12 @@
+import React from "react";
+import { ImagePlus } from 'lucide-react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import ListingForm from '../components/ListingForm';
-import { createListing, addPhotos } from '../api/listings';
-import { errorSummary } from '../api/client';
 
-export default function CreateListingPage() {
+export default function CreateListingPage({ onCreate }) {
   const navigate = useNavigate();
-
-  async function handleSubmit(payload, files) {
-    const { listing } = await createListing(payload);
-    if (files.length) {
-      try {
-        await addPhotos(listing.id, files);
-      } catch (err) {
-        // Listing exists already; send them to edit so they can retry the photos.
-        navigate(`/listings/${listing.id}/edit`, {
-          state: { notice: `Listing created, but photos failed: ${errorSummary(err)}` },
-        });
-        return;
-      }
-    }
-    navigate('/my-listings');
-  }
-
-  return (
-    <main>
-      <h1>Create a listing</h1>
-      <ListingForm withPhotos submitLabel="Post listing" onSubmit={handleSubmit} />
-    </main>
-  );
+  const [form, setForm] = useState({ title:'', description:'', category:'Furniture', condition:'Good', price:'', isFree:false, availability:'Available now', location:'North Campus', image:'' });
+  const set=(k,v)=>setForm(f=>({...f,[k]:v}));
+  const submit=(e)=>{e.preventDefault(); if(!form.title.trim()) return; onCreate({...form, price: form.isFree?0:Number(form.price||0), image: form.image || 'https://images.unsplash.com/photo-1555041469-a586c61ea9bc?auto=format&fit=crop&w=900&q=80'}); navigate('/my-listings');};
+  return <main className="page-shell page-top narrow"><div className="eyebrow red">Sell or give away</div><h1>Create a listing</h1><p className="muted">Add enough detail so another student can quickly decide whether the item works for them.</p><form className="form-card" onSubmit={submit}><div className="form-grid"><label className="span-2">Title<input value={form.title} onChange={e=>set('title',e.target.value)} placeholder="e.g. IKEA bookshelf" required/></label><label className="span-2">Description<textarea rows="5" value={form.description} onChange={e=>set('description',e.target.value)} placeholder="Condition, size, pickup notes…"/></label><label>Category<select value={form.category} onChange={e=>set('category',e.target.value)}>{['Furniture','Appliances','Electronics','Textbooks','Clothing','Other'].map(x=><option key={x}>{x}</option>)}</select></label><label>Condition<select value={form.condition} onChange={e=>set('condition',e.target.value)}>{['Like New','Good','Fair'].map(x=><option key={x}>{x}</option>)}</select></label><label>Availability<select value={form.availability} onChange={e=>set('availability',e.target.value)}><option>Available now</option><option>Weekdays</option><option>Weekend pickup</option></select></label><label>Pickup location<input value={form.location} onChange={e=>set('location',e.target.value)}/></label><label className="check-row span-2"><input type="checkbox" checked={form.isFree} onChange={e=>set('isFree',e.target.checked)}/> List this item for free</label>{!form.isFree && <label>Price ($)<input type="number" min="0" value={form.price} onChange={e=>set('price',e.target.value)} placeholder="25"/></label>}<label className={form.isFree?'span-2':'span-1'}>Image URL<input value={form.image} onChange={e=>set('image',e.target.value)} placeholder="Optional for this frontend demo"/></label><div className="upload-placeholder span-2"><ImagePlus/><strong>Image upload area</strong><span>For the frontend prototype, paste an image URL above. Real file upload can connect to Supabase Storage later.</span></div></div><div className="form-actions"><button type="button" className="btn btn-ghost" onClick={()=>navigate(-1)}>Cancel</button><button className="btn btn-primary">Post listing</button></div></form></main>;
 }
