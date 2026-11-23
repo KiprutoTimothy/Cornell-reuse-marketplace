@@ -26,7 +26,10 @@ app.get('/api/health', (req, res) => {
 // --- Feature routers -------------------------------------------------------
 app.use('/api/listings', require('./routes/listingRoutes')); // Backend 1
 app.use('/api/listings', require('./routes/listingManagementRoutes')); // Backend 2
-// Backend 3: app.use('/api/auth', require('./routes/authRoutes'));
+app.use('/api/auth', require('./routes/authRoutes')); // Backend 3
+app.use('/api/users', require('./routes/userRoutes')); // Backend 3
+app.use('/api/listings', require('./routes/messageRoutes').listingMessages); // Backend 3
+app.use('/api/messages', require('./routes/messageRoutes').inbox); // Backend 3
 // ---------------------------------------------------------------------------
 
 app.use('/api', notFound);

@@ -292,3 +292,142 @@ These must be settled before this section is marked as agreed.
 | 8 | `PATCH` (partial update) or `PUT` (full replacement)? This draft uses `PATCH` | Frontend 2 |
 | 9 | Is the `10000` price limit reasonable? | Team |
 | 10 | Should unknown request fields be rejected (as in this draft) or ignored? | Backend 2 + Frontend 2 |
+
+---
+
+## Authentication
+
+> **Status: DRAFT.** Owner: Backend 3. Reviewers: Frontend 3 (login, register), all backend (`requireAuth`).
+
+### Summary
+
+| Method | Path | Auth | Description | Success |
+|---|---|---|---|---|
+| `POST` | `/api/auth/register` | None | Create an account and log in | `201 Created` |
+| `POST` | `/api/auth/login` | None | Log in | `200 OK` |
+| `POST` | `/api/auth/logout` | Optional | End the current session | `204 No Content` |
+| `GET` | `/api/auth/me` | Required | The logged-in user | `200 OK` |
+| `GET` | `/api/users/:id` | None | Public profile of a user (`id`, `name`) | `200 OK` |
+
+### How the client sends credentials
+
+Login and register return a `token`. Send it on every request that needs a logged-in user:
+
+```
+Authorization: Bearer <token>
+```
+
+- Tokens last 7 days. Logout ends the token immediately.
+- An expired, logged-out or unknown token returns `401 UNAUTHENTICATED`. Send the user to login.
+- No cookies are used, so no CORS setup is needed while the frontend proxies `/api` to the backend.
+- **Deprecated:** outside `NODE_ENV=production`, a request with **no** `Authorization` header may still send `X-User-Id: <number>`. This keeps pages written before login working. It will be removed once every page sends the token.
+
+### `POST /api/auth/register`
+
+```json
+{ "name": "Alex Cornell", "email": "ac123@cornell.edu", "password": "at-least-8" }
+```
+
+| Field | Rules |
+|---|---|
+| `name` | Required. Trimmed, 1 to 100 characters |
+| `email` | Required. Must end in `@cornell.edu`. Trimmed and stored lowercase |
+| `password` | Required. 8 to 128 characters |
+
+**`201 Created`**
+
+```json
+{ "user": { "id": 3, "email": "ac123@cornell.edu", "name": "Alex Cornell" }, "token": "…" }
+```
+
+**Errors:** `400 VALIDATION_ERROR` (with `details[]`, unknown fields rejected), `409 EMAIL_TAKEN`.
+
+### `POST /api/auth/login`
+
+```json
+{ "email": "alice@cornell.edu", "password": "demo1234" }
+```
+
+**`200 OK`:** same shape as register.
+
+**Errors:** `400 VALIDATION_ERROR` (missing fields), `401 INVALID_CREDENTIALS` (wrong email or password; the response does not say which).
+
+### `POST /api/auth/logout`
+
+Send the token in the `Authorization` header. Always returns `204`, even with no token.
+
+### `GET /api/auth/me`
+
+**`200 OK`:** `{ "user": { "id", "email", "name" } }`. **Errors:** `401 UNAUTHENTICATED`.
+
+### `GET /api/users/:id`
+
+**`200 OK`:** `{ "user": { "id": 1, "name": "Alice Student" } }`. Emails are never shown to other users.
+Use this to show a seller's name on a listing page (`listing.sellerId`).
+
+**Errors:** `400 INVALID_ID`, `404 USER_NOT_FOUND`.
+
+### Seeded accounts
+
+`npm run db:seed` creates `alice@cornell.edu` (id 1) and `bob@cornell.edu` (id 2), both with password `demo1234`.
+
+---
+
+## Seller Contact (Messaging)
+
+> **Status: DRAFT.** Owner: Backend 3. Reviewer: Frontend 3 (`ContactSeller`, `MessagesPage`).
+
+Buyers contact a seller by sending a message about a listing. There is one conversation per listing and buyer. The seller is always the listing's seller. All endpoints require a logged-in user. Emails are never included.
+
+| Method | Path | Description | Success |
+|---|---|---|---|
+| `GET` | `/api/messages/conversations` | Every conversation the user is in, as buyer or seller, most recent first | `200 OK` |
+| `GET` | `/api/listings/:id/messages` | The user's own conversation (as buyer) about this listing, or `null` | `200 OK` |
+| `POST` | `/api/listings/:id/messages` | Send a message | `201` (new conversation) or `200` |
+
+### Conversation object
+
+```json
+{
+  "id": 1,
+  "listingId": 1,
+  "listingTitle": "IKEA desk lamp",
+  "listingPrice": 5,
+  "sellerId": 1,
+  "sellerName": "Alice Student",
+  "buyerId": 2,
+  "buyerName": "Bob Student",
+  "createdAt": "2026-11-21T18:10:00.000Z",
+  "updatedAt": "2026-11-21T18:14:00.000Z",
+  "messages": [
+    { "id": 1, "senderId": 2, "senderName": "Bob Student", "text": "Is it still available?", "createdAt": "2026-11-21T18:10:00.000Z" }
+  ]
+}
+```
+
+Messages are oldest first. `updatedAt` is the time of the last message.
+
+### Responses
+
+- `GET /api/messages/conversations` → `{ "conversations": [ … ] }`
+- `GET /api/listings/:id/messages` → `{ "conversation": { … } }` or `{ "conversation": null }`
+- `POST /api/listings/:id/messages` → `{ "conversation": { … } }` (the whole updated conversation)
+
+### `POST /api/listings/:id/messages`
+
+```json
+{ "text": "Is it still available?", "threadId": 1 }
+```
+
+| Field | Rules |
+|---|---|
+| `text` | Required. Trimmed, 1 to 2000 characters |
+| `threadId` | Optional. A conversation `id`. **Required for the seller** to reply, since a listing can have many buyers |
+
+- **Buyer, no `threadId`:** starts a conversation, or adds to their existing one.
+- **Seller, no `threadId`:** `403 FORBIDDEN` (a seller can't contact themselves).
+- **`threadId` given:** the user must be that conversation's buyer or seller, otherwise `403 FORBIDDEN`.
+
+**Errors:** `400 INVALID_ID`, `400 VALIDATION_ERROR`, `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 LISTING_NOT_FOUND`, `404 CONVERSATION_NOT_FOUND` (no such `threadId` on this listing).
+
+Deleting a listing deletes its conversations and messages.

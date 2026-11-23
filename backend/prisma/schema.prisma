@@ -1,8 +1,7 @@
 // PROVISIONAL SCHEMA, created with the backend skeleton so development can start.
 //   - Listing model: owned by Backend 1. Field names, types and defaults are a
 //     proposal (see docs/api-contracts.md) and may change.
-//   - User model: owned by Backend 3. Only the fields listings need are here;
-//     auth fields (password hash, etc.) are Backend 3's to add.
+//   - User, Session, Conversation, Message models: owned by Backend 3.
 // Until the schema is final, use `npm run db:push` (no migration files) so we
 // don't commit migrations that will immediately be replaced.
 
@@ -16,27 +15,73 @@ datasource db {
 }
 
 model User {
+  id            Int            @id @default(autoincrement())
+  email         String         @unique // stored lowercase, must end in @cornell.edu
+  name          String
+  passwordHash  String? // scrypt hash; null = account can't log in with a password
+  createdAt     DateTime       @default(now())
+  listings      Listing[]
+  sessions      Session[]
+  conversations Conversation[] // conversations where this user is the buyer
+  messages      Message[]
+}
+
+// Login sessions (Backend 3). The client holds a random token and sends it as
+// "Authorization: Bearer <token>". Only the token's SHA-256 hash is stored.
+model Session {
+  id        Int      @id @default(autoincrement())
+  tokenHash String   @unique
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// Seller contact (Backend 3): one conversation per (listing, buyer). The seller
+// is the listing's seller. Deleting the listing deletes its conversations.
+model Conversation {
   id        Int       @id @default(autoincrement())
-  email     String    @unique
-  name      String
+  listingId Int
+  listing   Listing   @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  buyerId   Int
+  buyer     User      @relation(fields: [buyerId], references: [id], onDelete: Cascade)
   createdAt DateTime  @default(now())
-  listings  Listing[]
+  updatedAt DateTime  @updatedAt // bumped on every new message
+  messages  Message[]
+
+  @@unique([listingId, buyerId])
+  @@index([buyerId])
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  conversationId Int
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       Int
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  text           String
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId])
 }
 
 model Listing {
-  id          Int      @id @default(autoincrement())
-  title       String
-  description String   @default("")
-  category    String // validated in app code against src/constants/listing.js
-  condition   String // validated in app code against src/constants/listing.js
-  price       Float // US dollars; 0 = free
-  location    String   @default("")
-  status      String   @default("available") // available | pending | sold
-  sellerId    Int
-  seller      User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  photos      ListingPhoto[]
+  id            Int            @id @default(autoincrement())
+  title         String
+  description   String         @default("")
+  category      String // validated in app code against src/constants/listing.js
+  condition     String // validated in app code against src/constants/listing.js
+  price         Float // US dollars; 0 = free
+  location      String         @default("")
+  status        String         @default("available") // available | pending | sold
+  sellerId      Int
+  seller        User           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  photos        ListingPhoto[]
+  conversations Conversation[]
 
   @@index([sellerId])
 }
