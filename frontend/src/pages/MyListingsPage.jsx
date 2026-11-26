@@ -1,16 +1,24 @@
+
 import { useEffect, useState } from 'react';
+import { useAuth } from '../auth/AuthContext';
 import { Link } from 'react-router-dom';
 import { getMyListings, updateListing, deleteListing } from '../api/listings';
 import { errorSummary } from '../api/client';
 import { STATUSES } from '../constants/listings';
 
 export default function MyListingsPage() {
+  const { user } = useAuth();
   const [listings, setListings] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    getMyListings().then((r) => setListings(r.listings)).catch((e) => setError(errorSummary(e)));
-  }, []);
+    if (!user) return;
+    getMyListings(user.id)
+      .then((r) => setListings(r.listings))
+      .catch((e) => setError(errorSummary(e)));
+  }, [user]);
+
+  // ...changeStatus, remove, and the JSX stay the same
 
   async function changeStatus(id, status) {
     setError('');

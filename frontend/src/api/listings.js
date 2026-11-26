@@ -12,6 +12,15 @@ export function addPhotos(id, files) {
 export const removePhoto = (id, photoId) =>
   apiFetch(`/listings/${id}/photos/${photoId}`, { method: 'DELETE' });
 
-// Not built yet (open decisions #4 and Backend 1's read endpoints):
+// Backend 1: { listings, pagination: { page, limit, total, totalPages } }
+export const getListings = (queryString = '') =>
+  apiFetch(`/listings${queryString ? `?${queryString}` : ''}`);
+
 export const getListing = (id) => apiFetch(`/listings/${id}`);
-export const getMyListings = () => apiFetch('/users/me/listings');
+
+// TEMPORARY until GET /api/users/me/listings exists (open decision #4).
+// Fetches up to 100 listings of any status and keeps the given user's.
+export async function getMyListings(userId) {
+  const { listings } = await apiFetch('/listings?status=all&limit=100');
+  return { listings: listings.filter((l) => l.sellerId === userId) };
+}
