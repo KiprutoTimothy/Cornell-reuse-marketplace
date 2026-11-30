@@ -1,0 +1,162 @@
+/* Marketplace browsing page (Frontend 1). Every class is prefixed `browse-` so
+   nothing here can clash with other pages. Colours come from the variables in
+   index.css. */
+
+.browse-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Filters */
+.browse-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  align-items: start;
+  padding: 14px;
+  margin: 16px 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.browse-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.browse-field--search { grid-column: 1 / -1; }
+.browse-field label { font-size: 0.8rem; color: var(--muted); }
+.browse-field input,
+.browse-field select { width: 100%; }
+.browse-field input[aria-invalid='true'] { border-color: var(--carnelian); }
+.browse-field__error { margin: 0; font-size: 0.8rem; color: var(--carnelian); }
+
+/* Active filter tags */
+.browse-active { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.browse-active__list { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+button.browse-chip {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+button.browse-chip:hover:not(:disabled) { background: var(--surface); border-color: var(--carnelian); }
+button.browse-link-button {
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: var(--carnelian);
+  text-decoration: underline;
+}
+button.browse-link-button:hover:not(:disabled) { background: none; color: var(--carnelian-dark); }
+
+/* Results */
+.browse-summary { margin: 0 0 12px; color: var(--muted); font-size: 0.9rem; }
+
+.browse-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transition: opacity 0.15s;
+}
+.browse-grid--loading { opacity: 0.55; }
+
+.browse-card {
+  display: block;
+  height: 100%;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  transition: box-shadow 0.15s, transform 0.15s;
+}
+.browse-card:hover { color: inherit; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); transform: translateY(-2px); }
+.browse-card__media { position: relative; }
+.browse-card__img { display: block; width: 100%; height: 170px; object-fit: cover; }
+.browse-card__placeholder {
+  display: grid;
+  place-items: center;
+  height: 170px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.browse-card__body { padding: 10px 12px 12px; }
+.browse-card__title {
+  font-family: var(--font-serif);
+  font-size: 1.05rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.browse-card__price { color: var(--carnelian); font-weight: 700; }
+.browse-card__meta { color: var(--muted); font-size: 0.85rem; }
+.browse-card--faded .browse-card__img { opacity: 0.6; }
+
+.browse-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff;
+}
+.browse-badge--sold { background: #222; }
+.browse-badge--pending { background: #b26a00; }
+
+/* Loading placeholder */
+.browse-card--skeleton {
+  min-height: 270px;
+  background: linear-gradient(90deg, var(--surface) 25%, #ebe8e3 50%, var(--surface) 75%);
+  background-size: 200% 100%;
+  animation: browse-shimmer 1.4s linear infinite;
+}
+.browse-card--skeleton:hover { box-shadow: none; transform: none; }
+@keyframes browse-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .browse-card--skeleton { animation: none; }
+  .browse-card, .browse-grid { transition: none; }
+  .browse-card:hover { transform: none; }
+}
+
+/* Empty and error states */
+.browse-empty,
+.browse-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 24px 0;
+  padding: 28px 16px;
+  text-align: center;
+  border-radius: 6px;
+}
+.browse-empty { background: var(--surface); border: 1px dashed var(--border); }
+.browse-error { background: #fdf2f2; border: 1px solid #e6b8b8; color: var(--carnelian-dark); }
+.browse-empty p,
+.browse-error p { margin: 0; }
+
+/* Pagination */
+.browse-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 24px;
+}
