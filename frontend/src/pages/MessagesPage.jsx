@@ -30,7 +30,9 @@ export default function MessagesPage() {
   }
 
   useEffect(() => {
-    refreshThreads();
+    if (user) {
+      refreshThreads();
+    }
   }, [user]);
 
   const activeThread = threads.find((t) => t.id === selectedId) ?? null;
